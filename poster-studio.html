@@ -1,0 +1,1100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Poster Studio — Multistyle Brand Engine</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script src="https://unpkg.com/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Archivo:wght@500;600;700;800;900&family=Archivo+Black&family=IBM+Plex+Mono:wght@400;500;600&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,500&family=DotGothic16&family=VT323&display=swap" rel="stylesheet" />
+<style>
+  html, body, #root { height: 100%; }
+  body { margin: 0; background: #232326; font-family: 'Inter', sans-serif; -webkit-font-smoothing: antialiased; }
+  ::selection { background: #4f7cff; color: #fff; }
+  .lbl { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: #77777d; font-weight: 600; }
+  .field { width: 100%; background: #2b2b2f; border: 1px solid #3a3a3f; color: #e6e6ea; font-size: 12px; line-height: 1.45; padding: 7px 9px; border-radius: 6px; outline: none; resize: none; }
+  .field:focus { border-color: #4f7cff; }
+  .btn { background: #2b2b2f; border: 1px solid #3a3a3f; color: #d8d8de; font-size: 11px; font-weight: 600; letter-spacing: .04em; padding: 7px 11px; border-radius: 6px; cursor: pointer; user-select: none; transition: all .12s; }
+  .btn:hover { border-color: #58585f; background: #333338; }
+  .btn:disabled { opacity: .4; pointer-events: none; }
+  .btn-primary { background: #4f7cff; border-color: #4f7cff; color: #fff; }
+  .btn-primary:hover { background: #6189ff; border-color: #6189ff; }
+  select.field { appearance: none; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='6'><path d='M0 0l4 6 4-6z' fill='%23a0a0a8'/></svg>"); background-repeat: no-repeat; background-position: right 9px center; padding-right: 26px; cursor: pointer; }
+  input[type=file] { display: none; }
+  input[type=range] { -webkit-appearance: none; width: 100%; height: 3px; background: #3a3a3f; border-radius: 2px; outline: none; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 13px; height: 13px; border-radius: 50%; background: #4f7cff; cursor: pointer; border: 2px solid #1b1b1d; }
+  .scroll-thin::-webkit-scrollbar { width: 8px; }
+  .scroll-thin::-webkit-scrollbar-thumb { background: #38383d; border-radius: 4px; }
+  .scroll-thin::-webkit-scrollbar-track { background: transparent; }
+  .dropzone { border: 1.5px dashed #45454b; border-radius: 8px; transition: all .15s; }
+  .dropzone.over { border-color: #4f7cff; background: rgba(79,124,255,.08); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel" data-presets="react">
+const { useState, useRef, useEffect, useMemo, useCallback } = React;
+
+/* ================================================================
+   CONSTANTS
+   ================================================================ */
+const W = 600, H = 800; // internal poster size; export upscales to 1600px wide
+
+const STOCK_IMG = "https://images.unsplash.com/photo-1529626455594-4ff0802cfb7e?w=1100&q=80";
+
+const DEFAULT_LOGO = `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+  <path d="M50 2 L60.5 36.5 L96 36.5 L67.5 58 L78.5 94 L50 71.5 L21.5 94 L32.5 58 L4 36.5 L39.5 36.5 Z" fill="#111111"/>
+</svg>`;
+
+const DEFAULT_DATA = {
+  title: "Tempo",
+  subtitle: "Musique pour l'éducation psychomotrice",
+  date: "12.06.2026",
+  metaA: "Unidisc Records\nUD 30 1341\nStereo · 33⅓ RPM",
+  metaB: "Recorded at Studio B\nMontréal · Quebec\nEdition of 500",
+};
+
+const FONT = {
+  mono: "'IBM Plex Mono', monospace",
+  sans: "'Inter', 'Helvetica Neue', sans-serif",
+  cond: "'Archivo', sans-serif",
+  black: "'Archivo Black', 'Archivo', sans-serif",
+  serif: "'Playfair Display', Georgia, serif",
+  dot: "'DotGothic16', monospace",
+  px: "'VT323', monospace",
+};
+
+/* film-grain tile, generated once */
+const NOISE_URL = (() => {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const x = c.getContext("2d");
+  const d = x.createImageData(128, 128);
+  for (let i = 0; i < d.data.length; i += 4) {
+    const v = (Math.random() * 255) | 0;
+    d.data[i] = d.data[i + 1] = d.data[i + 2] = v;
+    d.data[i + 3] = 255;
+  }
+  x.putImageData(d, 0, 0);
+  return c.toDataURL();
+})();
+
+const mulberry32 = (a) => () => {
+  a |= 0; a = (a + 0x6D2B79F5) | 0;
+  let t = Math.imul(a ^ (a >>> 15), 1 | a);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+
+/* ================================================================
+   SVG LOGO — inline injection + dynamic recolor
+   ================================================================ */
+function recolorSVG(src, color) {
+  let s = src.replace(/<\?xml[\s\S]*?\?>/g, "").replace(/<!DOCTYPE[^>]*>/g, "");
+  s = s.replace(/fill="(?!none)[^"]*"/gi, 'fill="' + color + '"');
+  s = s.replace(/stroke="(?!none)[^"]*"/gi, 'stroke="' + color + '"');
+  s = s.replace(/fill:\s*(?!none)[^;"'}]+/gi, "fill:" + color);
+  s = s.replace(/<svg([^>]*)>/i, (m, attrs) => {
+    const a = attrs.replace(/\s(width|height)="[^"]*"/gi, "");
+    const hasFill = /fill=/.test(a);
+    return '<svg' + a + (hasFill ? "" : ' fill="' + color + '"') + ' width="100%" height="100%" preserveAspectRatio="xMidYMid meet">';
+  });
+  return s;
+}
+
+function Logo({ svg, color, size, style }) {
+  const html = useMemo(() => recolorSVG(svg, color), [svg, color]);
+  return (
+    <div
+      style={{ width: size, height: size, lineHeight: 0, flexShrink: 0, ...style }}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
+}
+
+/* fits its text inside the box by shrinking the font (measured with flex-start
+   to dodge Chrome's phantom overflow on flex-end containers) */
+function FitText({ base, style, attrs, children }) {
+  const ref = useRef(null);
+  React.useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const prev = el.style.justifyContent;
+    el.style.justifyContent = "flex-start";
+    let size = base;
+    el.style.fontSize = size + "px";
+    let guard = 70;
+    while (guard-- > 0 && size > 7 &&
+      (el.scrollHeight - el.clientHeight > 1 || el.scrollWidth - el.clientWidth > 1)) {
+      size *= 0.95;
+      el.style.fontSize = size + "px";
+    }
+    el.style.justifyContent = prev;
+  });
+  return <div ref={ref} {...(attrs || {})} style={style}>{children}</div>;
+}
+
+const abs = (l, t, w, h, extra) => ({ position: "absolute", left: l, top: t, width: w, height: h, ...extra });
+
+function Img({ src, style, filter }) {
+  return (
+    <div data-imgbox={filter || ""} style={{ overflow: "hidden", background: "#999", ...style }}>
+      <img src={src} crossOrigin="anonymous" alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block", filter: filter || "none" }} />
+    </div>
+  );
+}
+
+/* ================================================================
+   STYLE 1 — TECHNICAL ARCHIVE / BRUTALISM
+   ================================================================ */
+function Cross({ x, y, ink }) {
+  return (
+    <div style={abs(x, y, 13, 13)}>
+      <div style={{ position: "absolute", left: 5.75, top: 0, width: 1.5, height: 13, background: ink }} />
+      <div style={{ position: "absolute", top: 5.75, left: 0, width: 13, height: 1.5, background: ink }} />
+    </div>
+  );
+}
+
+function DataTable({ rows, ink, mono }) {
+  return (
+    <div style={{ fontFamily: mono, fontSize: 9.5, lineHeight: 1.5, color: ink, borderTop: "1px solid " + ink }}>
+      {rows.map((r, i) => (
+        <div key={i} style={{ display: "flex", justifyContent: "space-between", borderBottom: "1px solid " + ink, padding: "4px 2px", gap: 12 }}>
+          <span style={{ opacity: 0.55, textTransform: "uppercase", letterSpacing: ".08em", whiteSpace: "nowrap" }}>{r[0]}</span>
+          <span style={{ textAlign: "right", whiteSpace: "pre-line" }}>{r[1]}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function LabPoster({ d, img, logo, L }) {
+  const dark = L === 2;
+  const bg = dark ? "#161616" : "#e9e6df";
+  const ink = dark ? "#eceadf" : "#1a1a1a";
+  const crosses = (
+    <React.Fragment>
+      <Cross x={14} y={14} ink={ink} /><Cross x={W - 27} y={14} ink={ink} />
+      <Cross x={14} y={H - 27} ink={ink} /><Cross x={W - 27} y={H - 27} ink={ink} />
+    </React.Fragment>
+  );
+  const metaRows = d.metaA.split("\n").map((v, i) => [["ref", "cat", "format", "loc", "qty"][i] || "n" + i, v]);
+  const imgFilter = "grayscale(1) contrast(1.45) brightness(1.05)";
+
+  if (L === 0) /* Spec Sheet */ return (
+    <div style={{ position: "relative", width: "100%", height: "100%", background: bg, color: ink }}>
+      {crosses}
+      <div style={abs(40, 36, W - 80, 22, { display: "flex", justifyContent: "space-between", alignItems: "center", fontFamily: FONT.mono, fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".1em" })}>
+        <span>Technical Archive — {d.date}</span>
+        <Logo svg={logo} color={ink} size={20} style={{ filter: "contrast(2)" }} />
+      </div>
+      <div style={abs(40, 64, W - 80, 0, { borderTop: "1.5px solid " + ink })} />
+      <FitText base={86} style={abs(40, 84, W - 80, 188, { fontFamily: FONT.cond, fontWeight: 800, textTransform: "uppercase", letterSpacing: "-0.02em", lineHeight: 0.93, whiteSpace: "pre-line", overflow: "hidden", display: "flex", flexDirection: "column" })}>
+        {d.title}
+      </FitText>
+      <div style={abs(40, 286, W - 80, 0, { borderTop: "1.5px solid " + ink })} />
+      <Img src={img} style={abs(40, 306, 300, 300)} filter={imgFilter} />
+      <div style={abs(40, 612, 300, 16, { fontFamily: FONT.mono, fontSize: 8.5, opacity: 0.6, textTransform: "uppercase", letterSpacing: ".08em" })}>fig. 01 — {d.subtitle.slice(0, 42)}</div>
+      <div style={abs(360, 306, W - 400, 320)}>
+        <DataTable rows={metaRows} ink={ink} mono={FONT.mono} />
+        <div style={{ fontFamily: FONT.mono, fontSize: 10, lineHeight: 1.65, marginTop: 16, whiteSpace: "pre-line" }}>{d.subtitle}</div>
+      </div>
+      <div style={abs(40, H - 120, W - 80, 80)}>
+        <DataTable rows={d.metaB.split("\n").map((v, i) => [["src", "site", "run"][i] || "x" + i, v])} ink={ink} mono={FONT.mono} />
+      </div>
+    </div>
+  );
+
+  if (L === 1) /* Index */ return (
+    <div style={{ position: "relative", width: "100%", height: "100%", background: bg, color: ink }}>
+      {crosses}
+      <div style={abs(40, 40, 260, 200, { fontFamily: FONT.mono, fontWeight: 600, fontSize: 150, lineHeight: 0.9, letterSpacing: "-0.06em" })}>01</div>
+      <Img src={img} style={abs(360, 40, 200, 250)} filter={imgFilter} />
+      <div style={abs(W - 64, 320, 24, 380, { fontFamily: FONT.cond, fontWeight: 800, fontSize: 24, textTransform: "uppercase", writingMode: "vertical-rl", letterSpacing: ".02em" })}>{d.title} — {d.date}</div>
+      <FitText base={58} style={abs(40, 320, 440, 170, { fontFamily: FONT.cond, fontWeight: 800, textTransform: "uppercase", lineHeight: 0.95, whiteSpace: "pre-line", overflow: "hidden", display: "flex", flexDirection: "column" })}>
+        {d.subtitle}
+      </FitText>
+      <div style={abs(40, 520, 200, 0)}>
+        <Logo svg={logo} color={ink} size={54} style={{ filter: "contrast(2)" }} />
+      </div>
+      <div style={abs(40, H - 200, W - 104, 160)}>
+        <DataTable rows={metaRows.concat(d.metaB.split("\n").slice(0, 2).map((v, i) => ["b" + i, v]))} ink={ink} mono={FONT.mono} />
+      </div>
+    </div>
+  );
+
+  /* L2 — Negative (dark) */ return (
+    <div style={{ position: "relative", width: "100%", height: "100%", background: bg, color: ink }}>
+      {crosses}
+      <div style={abs(40, 36, W - 80, 22, { display: "flex", justifyContent: "space-between", fontFamily: FONT.mono, fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".1em" })}>
+        <span>File // {d.date}</span><span>Do not duplicate</span>
+      </div>
+      <FitText base={110} style={abs(40, 90, W - 80, 330, { fontFamily: FONT.mono, fontWeight: 600, textTransform: "uppercase", lineHeight: 0.98, letterSpacing: "-0.04em", whiteSpace: "pre-line", overflow: "hidden", display: "flex", flexDirection: "column" })}>
+        {d.title}
+      </FitText>
+      <Img src={img} style={abs(40, 440, 240, 180)} filter="grayscale(1) contrast(2) brightness(1.1)" />
+      <div style={abs(300, 440, 260, 180, { fontFamily: FONT.mono, fontSize: 10, lineHeight: 1.7, whiteSpace: "pre-line", opacity: 0.85 })}>{d.subtitle + "\n\n" + d.metaB}</div>
+      <div style={abs(40, H - 150, W - 80, 110)}>
+        <DataTable rows={metaRows} ink={ink} mono={FONT.mono} />
+      </div>
+      <Logo svg={logo} color={ink} size={40} style={{ position: "absolute", right: 40, top: 86, filter: "contrast(3)" }} />
+    </div>
+  );
+}
+
+/* ================================================================
+   STYLE 2 — MACRO TYPE / HIGH-END EDITORIAL
+   ================================================================ */
+function EditorialPoster({ d, img, logo, L }) {
+  const bg = "#e8e6e0", ink = "#161616";
+  const header = (
+    <div style={abs(36, 26, W - 72, 30, { fontFamily: FONT.sans, fontWeight: 400, fontSize: 9.5, color: ink, display: "flex", gap: 26, borderTop: "1px solid " + ink, paddingTop: 7 })}>
+      <span style={{ opacity: .55 }}>Edition<br />No. 04</span>
+      <span><span style={{ opacity: .55 }}>Title:&nbsp;&nbsp;</span>{d.title}<br /><span style={{ opacity: .55 }}>Date:&nbsp;&nbsp;</span>{d.date}</span>
+      <span style={{ marginLeft: "auto", textAlign: "right" }}><span style={{ opacity: .55 }}>Style:</span>&nbsp;&nbsp;Display<br /><span style={{ opacity: .55 }}>Cut:</span>&nbsp;&nbsp;Macro</span>
+    </div>
+  );
+  const signature = (x) => (
+    <div style={abs(36, H - 76, W - 72, 50, { display: "flex", alignItems: "flex-end", justifyContent: x === "center" ? "center" : "space-between", fontFamily: FONT.sans, fontSize: 9.5, color: ink })}>
+      <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+        <Logo svg={logo} color={ink} size={22} />
+        <span style={{ opacity: .6 }}>{d.metaB.split("\n")[0]}<br />{d.metaB.split("\n")[1] || ""}</span>
+      </div>
+      {x !== "center" && <span style={{ opacity: .6, textAlign: "right" }}>{d.subtitle.slice(0, 38)}</span>}
+    </div>
+  );
+
+  if (L === 0) /* Specimen — giant cropped serif glyphs */ return (
+    <div style={{ position: "relative", width: "100%", height: "100%", background: bg, overflow: "hidden" }}>
+      {header}
+      <div style={{ position: "absolute", left: -W * 0.18, top: 30, fontFamily: FONT.serif, fontWeight: 600, fontSize: 360, lineHeight: 1, color: ink, whiteSpace: "nowrap", letterSpacing: "-0.02em" }}>
+        {(d.title || "Aa").slice(0, 3)}
+      </div>
+      <div style={{ position: "absolute", right: -W * 0.12, top: 330, fontFamily: FONT.serif, fontWeight: 500, fontStyle: "italic", fontSize: 230, lineHeight: 1, color: ink, whiteSpace: "nowrap" }}>
+        {(d.title || "a").slice(0, 2).toLowerCase()}
+      </div>
+      <div style={abs(36, 620, 250, 90, { fontFamily: FONT.sans, fontWeight: 300, fontSize: 11, lineHeight: 1.7, color: ink, whiteSpace: "pre-line", overflow: "hidden" })}>{d.subtitle + "\n" + d.date}</div>
+      {signature("left")}
+    </div>
+  );
+
+  if (L === 1) /* Mask — the word is the photograph */ return (
+    <div style={{ position: "relative", width: "100%", height: "100%", background: bg, overflow: "hidden" }}>
+      {header}
+      <FitText base={150} attrs={{ "data-cutout": "1" }} style={abs(20, 150, W - 40, 430, {
+        fontFamily: FONT.serif, fontWeight: 800, lineHeight: 0.92, textAlign: "center",
+        display: "flex", flexDirection: "column", justifyContent: "center",
+        whiteSpace: "pre", overflow: "hidden",
+        color: "transparent",
+        backgroundImage: "url(\"" + img + "\")", backgroundSize: "cover", backgroundPosition: "center",
+        WebkitBackgroundClip: "text", backgroundClip: "text",
+        filter: "grayscale(1) contrast(1.15)",
+      })} >
+        {d.title}
+      </FitText>
+      <div style={abs(36, 600, W - 72, 30, { fontFamily: FONT.sans, fontWeight: 300, fontSize: 12, letterSpacing: ".24em", textTransform: "uppercase", textAlign: "center", color: ink })}>{d.subtitle}</div>
+      <div style={abs(36, 636, W - 72, 20, { fontFamily: FONT.sans, fontSize: 10, textAlign: "center", color: ink, opacity: .55 })}>{d.date}</div>
+      {signature("center")}
+    </div>
+  );
+
+  /* L2 — Quiet */ return (
+    <div style={{ position: "relative", width: "100%", height: "100%", background: bg, overflow: "hidden" }}>
+      {header}
+      <Img src={img} style={abs(W / 2 - 105, 96, 210, 270)} filter="grayscale(1) contrast(1.08)" />
+      <FitText base={64} style={abs(36, 396, W - 72, 160, { fontFamily: FONT.serif, fontWeight: 500, fontStyle: "italic", textAlign: "center", lineHeight: 1.05, color: ink, whiteSpace: "pre-line", overflow: "hidden", display: "flex", flexDirection: "column", justifyContent: "center" })}>
+        {d.title}
+      </FitText>
+      <div style={abs(120, 570, W - 240, 60, { fontFamily: FONT.sans, fontWeight: 300, fontSize: 11, lineHeight: 1.7, textAlign: "center", color: ink, whiteSpace: "pre-line", overflow: "hidden" })}>{d.subtitle + "\n" + d.date}</div>
+      {signature("center")}
+    </div>
+  );
+}
+
+/* ================================================================
+   STYLE 3 — STRICT SWISS / INTERNATIONAL GRID
+   ================================================================ */
+function SwissPoster({ d, img, logo, L }) {
+  const red = "#e8392b", blue = "#1d35c8";
+
+  if (L === 0) /* Anchor — white field, red logo as protagonist */ return (
+    <div style={{ position: "relative", width: "100%", height: "100%", background: "#f4f2ec", color: "#141414" }}>
+      <div style={abs(36, 32, 240, 40, { fontFamily: FONT.sans, fontWeight: 700, fontSize: 13 })}>{d.date}</div>
+      <Logo svg={logo} color={red} size={132} style={{ position: "absolute", right: 36, top: 32 }} />
+      <div style={abs(36, 430, 330, 80, { fontFamily: FONT.sans, fontWeight: 500, fontSize: 13, lineHeight: 1.5, whiteSpace: "pre-line", overflow: "hidden" })}>{d.subtitle}</div>
+      <FitText base={104} style={abs(36, 545, W - 72, 175, { fontFamily: FONT.sans, fontWeight: 900, letterSpacing: "-0.04em", lineHeight: 0.95, whiteSpace: "pre-line", overflow: "hidden", display: "flex", flexDirection: "column" })}>
+        {d.title}
+      </FitText>
+      <div style={abs(36, H - 76, 200, 52, { fontFamily: FONT.sans, fontSize: 9.5, lineHeight: 1.45, whiteSpace: "pre-line", overflow: "hidden" })}>{d.metaA}</div>
+      <div style={abs(W - 236, H - 76, 200, 52, { fontFamily: FONT.sans, fontSize: 9.5, lineHeight: 1.45, textAlign: "right", whiteSpace: "pre-line", overflow: "hidden" })}>{d.metaB}</div>
+    </div>
+  );
+
+  if (L === 1) /* Rouge — red field */ return (
+    <div style={{ position: "relative", width: "100%", height: "100%", background: red, color: "#f6f3ec" }}>
+      <div style={abs(36, 32, 300, 20, { fontFamily: FONT.sans, fontWeight: 700, fontSize: 13 })}>{d.date}</div>
+      <div style={abs(36, 32, W - 72, 20, { fontFamily: FONT.sans, fontWeight: 700, fontSize: 13, textAlign: "right" })}>{d.metaA.split("\n")[0]}</div>
+      <FitText base={130} style={abs(36, 110, W - 72, 350, { fontFamily: FONT.sans, fontWeight: 900, letterSpacing: "-0.045em", lineHeight: 0.88, whiteSpace: "pre-line", overflow: "hidden", display: "flex", flexDirection: "column" })}>
+        {d.title}
+      </FitText>
+      <div style={abs(36, 500, 280, 90, { fontFamily: FONT.sans, fontWeight: 600, fontSize: 14, lineHeight: 1.45, whiteSpace: "pre-line", overflow: "hidden" })}>{d.subtitle}</div>
+      <Logo svg={logo} color="#f6f3ec" size={150} style={{ position: "absolute", right: 36, bottom: 44 }} />
+      <div style={abs(36, H - 84, 220, 56, { fontFamily: FONT.sans, fontSize: 9.5, lineHeight: 1.5, whiteSpace: "pre-line", overflow: "hidden" })}>{d.metaB}</div>
+    </div>
+  );
+
+  /* L2 — Split */ return (
+    <div style={{ position: "relative", width: "100%", height: "100%", background: "#f4f2ec", color: "#141414" }}>
+      <Img src={img} style={abs(W / 2, 0, W / 2, H)} filter="grayscale(1) contrast(1.1)" />
+      <Logo svg={logo} color={blue} size={84} style={{ position: "absolute", left: 36, top: 36 }} />
+      <div style={abs(36, 150, W / 2 - 70, 20, { fontFamily: FONT.sans, fontWeight: 700, fontSize: 12 })}>{d.date}</div>
+      <FitText base={62} style={abs(36, 190, W / 2 - 64, 260, { fontFamily: FONT.sans, fontWeight: 900, letterSpacing: "-0.035em", lineHeight: 0.92, whiteSpace: "pre-line", overflow: "hidden", display: "flex", flexDirection: "column" })}>
+        {d.title}
+      </FitText>
+      <div style={abs(36, 480, W / 2 - 70, 100, { fontFamily: FONT.sans, fontWeight: 500, fontSize: 11.5, lineHeight: 1.55, whiteSpace: "pre-line", overflow: "hidden" })}>{d.subtitle}</div>
+      <div style={abs(36, H - 110, W / 2 - 80, 80, { fontFamily: FONT.sans, fontSize: 9.5, lineHeight: 1.5, whiteSpace: "pre-line", overflow: "hidden", borderTop: "2px solid #141414", paddingTop: 8 })}>{d.metaA + "\n" + d.metaB.split("\n")[0]}</div>
+    </div>
+  );
+}
+
+/* ================================================================
+   STYLE 4 — GEOMETRIC POP-ART / MODULAR GRID
+   ================================================================ */
+const POP = { bg: "#f2ead8", red: "#e8432d", purple: "#4f3f93", green: "#94be27", magenta: "#c2519f", orange: "#f07c2e" };
+const POP_COLORS = [POP.red, POP.purple, POP.green, POP.magenta, POP.orange];
+
+function Circle({ pct, color, inner }) {
+  return (
+    <div style={{ position: "absolute", left: ((100 - pct) / 2) + "%", top: ((100 - pct) / 2) + "%", width: pct + "%", height: pct + "%", borderRadius: "50%", background: color }}>
+      {inner}
+    </div>
+  );
+}
+
+function PopCell({ seed, logo, size }) {
+  const rnd = mulberry32(seed);
+  const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
+  const c1 = pick(POP_COLORS);
+  let c2 = pick(POP_COLORS); if (c2 === c1) c2 = POP_COLORS[(POP_COLORS.indexOf(c1) + 2) % POP_COLORS.length];
+  let c3 = pick(POP_COLORS); if (c3 === c2) c3 = POP_COLORS[(POP_COLORS.indexOf(c2) + 1) % POP_COLORS.length];
+  const kind = pick(["ring", "ring", "target", "dot", "solid", "logo", "empty", "ring"]);
+
+  if (kind === "empty") return <div style={{ position: "relative", width: "100%", height: "100%", background: POP.bg }} />;
+  if (kind === "solid") return <div style={{ position: "relative", width: "100%", height: "100%", background: c1 }}><Circle pct={66} color={c2} /></div>;
+  if (kind === "dot") return <div style={{ position: "relative", width: "100%", height: "100%", background: c1 }}><Circle pct={34} color={c2} /></div>;
+  if (kind === "target") return (
+    <div style={{ position: "relative", width: "100%", height: "100%", background: c1 }}>
+      <Circle pct={84} color={c2} inner={<Circle pct={58} color={c3} inner={<Circle pct={40} color={c2} />} />} />
+    </div>
+  );
+  if (kind === "logo") return (
+    <div style={{ position: "relative", width: "100%", height: "100%", background: c1, display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <Logo svg={logo} color={c2} size={size * 0.62} />
+    </div>
+  );
+  /* ring */ return (
+    <div style={{ position: "relative", width: "100%", height: "100%", background: c1 }}>
+      <Circle pct={82} color={c2} inner={<Circle pct={46} color={c1} />} />
+    </div>
+  );
+}
+
+function PopGrid({ x, y, w, h, cols, rows, seed, logo, skip }) {
+  const gap = 5, cw = (w - gap * (cols - 1)) / cols, ch = (h - gap * (rows - 1)) / rows;
+  const cells = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const i = r * cols + c;
+    if (skip && skip(r, c)) continue;
+    cells.push(
+      <div key={i} style={abs(x + c * (cw + gap), y + r * (ch + gap), cw, ch)}>
+        <PopCell seed={seed * 977 + i * 131} logo={logo} size={Math.min(cw, ch)} />
+      </div>
+    );
+  }
+  return <React.Fragment>{cells}</React.Fragment>;
+}
+
+function PopPoster({ d, img, logo, L }) {
+  if (L === 0) /* Tempo — title banner + open modular field */ return (
+    <div style={{ position: "relative", width: "100%", height: "100%", background: POP.bg }}>
+      <FitText base={96} style={abs(36, 26, W - 72, 110, { fontFamily: FONT.black, color: POP.red, letterSpacing: "-0.015em", lineHeight: 0.95, whiteSpace: "nowrap", overflow: "hidden", display: "flex", flexDirection: "column" })}>
+        {d.title.replace(/\n/g, " ").toUpperCase()}
+      </FitText>
+      <PopGrid x={36} y={150} w={W - 72} h={H - 250} cols={4} rows={5} seed={11 + L} logo={logo}
+        skip={(r, c) => (r === 1 && c === 3) || (r === 2 && c >= 2) || (r === 0 && c === 2)} />
+      <div style={abs(36 + ((W - 72) / 4 + 5) * 2 + 8, 150 + ((H - 250) / 5 + 5) * 2, 250, 110, { fontFamily: FONT.sans, fontWeight: 800, fontSize: 15, lineHeight: 1.25, color: POP.purple, whiteSpace: "pre-line", overflow: "hidden" })}>
+        {d.subtitle.split(" ").join("\n").slice(0, 90)}
+      </div>
+      <div style={abs(36, H - 78, W - 72, 40, { display: "flex", justifyContent: "space-between", alignItems: "flex-end", fontFamily: FONT.mono, fontSize: 9.5, color: "#3b3428" })}>
+        <span style={{ whiteSpace: "pre-line" }}>{d.metaA.split("\n").slice(0, 2).join("\n")}</span>
+        <span>{d.date}</span>
+        <Logo svg={logo} color={POP.purple} size={34} />
+      </div>
+    </div>
+  );
+
+  if (L === 1) /* Modular — full grid with photo + title cells */ {
+    const gw = W - 72, gh = H - 72, cols = 4, rows = 5, gap = 5;
+    const cw = (gw - gap * 3) / cols, ch = (gh - gap * 4) / rows;
+    return (
+      <div style={{ position: "relative", width: "100%", height: "100%", background: POP.bg }}>
+        <PopGrid x={36} y={36} w={gw} h={gh} cols={cols} rows={rows} seed={47} logo={logo}
+          skip={(r, c) => (r === 1) || (r === 3 && c <= 1)} />
+        {/* title band across row 1 */}
+        <FitText base={74} style={abs(36, 36 + ch + gap, gw, ch, { fontFamily: FONT.black, color: POP.purple, lineHeight: 0.95, letterSpacing: "-0.01em", whiteSpace: "nowrap", overflow: "hidden", display: "flex", flexDirection: "column", justifyContent: "center" })}>
+          {d.title.replace(/\n/g, " ").toUpperCase()}
+        </FitText>
+        {/* photo cell pair on row 3 */}
+        <Img src={img} style={abs(36, 36 + (ch + gap) * 3, cw * 2 + gap, ch)} filter="saturate(1.5) contrast(1.1)" />
+        <div style={abs(36, H - 30, gw, 20, { display: "flex", justifyContent: "space-between", fontFamily: FONT.mono, fontSize: 9, color: "#3b3428" })}>
+          <span>{d.subtitle.slice(0, 48)}</span><span>{d.date}</span>
+        </div>
+      </div>
+    );
+  }
+
+  /* L2 — Waves: stacked semicircle bands (logo as repeating stamp row) */
+  const bands = 5, bw = (W - 72) / 4;
+  const rowsEls = [];
+  for (let b = 0; b < bands; b++) {
+    const c1 = POP_COLORS[b % POP_COLORS.length];
+    const c2 = POP_COLORS[(b + 2) % POP_COLORS.length];
+    for (let i = 0; i < 4; i++) {
+      rowsEls.push(
+        <div key={b + "-" + i} style={abs(36 + i * bw, 40 + b * 92, bw, 92, { background: c1, overflow: "hidden" })}>
+          <div style={{ position: "absolute", left: "10%", top: "18%", width: "80%", height: "160%", borderRadius: "50% 50% 0 0 / 100% 100% 0 0", background: c2 }} />
+        </div>
+      );
+    }
+  }
+  return (
+    <div style={{ position: "relative", width: "100%", height: "100%", background: POP.bg }}>
+      {rowsEls}
+      <div style={abs(36, 40 + bands * 92 + 14, W - 72, 40, { display: "flex", justifyContent: "space-between" })}>
+        {[0, 1, 2, 3, 4, 5].map((i) => <Logo key={i} svg={logo} color={POP_COLORS[i % POP_COLORS.length]} size={36} />)}
+      </div>
+      <FitText base={70} style={abs(36, H - 185, W - 72, 95, { fontFamily: FONT.black, color: POP.red, lineHeight: 0.95, whiteSpace: "nowrap", overflow: "hidden", display: "flex", flexDirection: "column" })}>
+        {d.title.replace(/\n/g, " ").toUpperCase()}
+      </FitText>
+      <div style={abs(36, H - 70, W - 72, 36, { display: "flex", justifyContent: "space-between", fontFamily: FONT.mono, fontSize: 9.5, color: "#3b3428" })}>
+        <span>{d.subtitle.slice(0, 52)}</span><span>{d.date}</span>
+      </div>
+    </div>
+  );
+}
+
+/* ================================================================
+   RASTER HELPERS — blur & dot effects are pre-rendered to data URLs
+   (html2canvas can't render CSS filter/mask, plain <img> exports 1:1)
+   ================================================================ */
+const hexToRgba = (hex, a) => {
+  const n = parseInt(hex.slice(1), 16);
+  return "rgba(" + ((n >> 16) & 255) + "," + ((n >> 8) & 255) + "," + (n & 255) + "," + a + ")";
+};
+
+const blobCache = {};
+function blobURL(color) {
+  if (blobCache[color]) return blobCache[color];
+  const c = document.createElement("canvas");
+  c.width = c.height = 600;
+  const x = c.getContext("2d");
+  const g = x.createRadialGradient(300, 300, 30, 300, 300, 300);
+  g.addColorStop(0, hexToRgba(color, 1));
+  g.addColorStop(0.45, hexToRgba(color, 0.96));
+  g.addColorStop(0.72, hexToRgba(color, 0.45));
+  g.addColorStop(1, hexToRgba(color, 0));
+  x.fillStyle = g;
+  x.fillRect(0, 0, 600, 600);
+  return (blobCache[color] = c.toDataURL());
+}
+
+function useBlurredImage(src, blur) {
+  const [url, setUrl] = useState(null);
+  useEffect(() => {
+    let live = true;
+    const im = new Image();
+    im.crossOrigin = "anonymous";
+    im.onload = () => {
+      if (!live) return;
+      const c = document.createElement("canvas");
+      c.width = 600; c.height = 800;
+      const x = c.getContext("2d");
+      x.filter = "blur(" + blur + "px) saturate(1.5) contrast(1.05)";
+      const s = Math.max(600 / im.naturalWidth, 800 / im.naturalHeight) * 1.12; // overscan hides blur edges
+      x.drawImage(im, (600 - im.naturalWidth * s) / 2, (800 - im.naturalHeight * s) / 2, im.naturalWidth * s, im.naturalHeight * s);
+      try { setUrl(c.toDataURL()); } catch (e) { /* tainted — keep null */ }
+    };
+    im.src = src;
+    return () => { live = false; };
+  }, [src, blur]);
+  return url;
+}
+
+/* rasterizes the brand SVG and punches a dot grid through it (old LED screen) */
+function useDottedLogo(svg, color, px, gap) {
+  const [url, setUrl] = useState(null);
+  useEffect(() => {
+    let live = true;
+    let s = recolorSVG(svg, color).replace('width="100%" height="100%"', 'width="' + px + '" height="' + px + '"');
+    const im = new Image();
+    im.onload = () => {
+      if (!live) return;
+      const c = document.createElement("canvas");
+      c.width = c.height = px;
+      const x = c.getContext("2d");
+      x.drawImage(im, 0, 0, px, px);
+      x.globalCompositeOperation = "destination-in";
+      x.fillStyle = "#fff";
+      const r = gap * 0.34;
+      // single path + single fill: destination-in keeps only what's under the
+      // union of all dots — filling dot-by-dot would erase the rest each time
+      x.beginPath();
+      for (let yy = gap / 2; yy < px; yy += gap) {
+        for (let xx = gap / 2; xx < px; xx += gap) {
+          x.moveTo(xx + r, yy);
+          x.arc(xx, yy, r, 0, Math.PI * 2);
+        }
+      }
+      x.fill();
+      setUrl(c.toDataURL());
+    };
+    im.src = "data:image/svg+xml;base64," + btoa(unescape(encodeURIComponent(s)));
+    return () => { live = false; };
+  }, [svg, color, px, gap]);
+  return url;
+}
+
+/* ================================================================
+   STYLE 5 — RESEARCH ARCHIVE / NSRL (photocopied lab document)
+   ================================================================ */
+const NSRL_STATS = [["n", "142"], ["control", "48 · 44.04%"], ["prototype", "55 · 51.2%"], ["p (foot pain)", "< 0.001"], ["weeks", "12"]];
+
+function AddrBlock({ x, y, text, ink }) {
+  return <div style={abs(x, y, 220, 80, { fontFamily: FONT.mono, fontSize: 8.5, lineHeight: 1.7, textTransform: "uppercase", letterSpacing: ".12em", color: ink, whiteSpace: "pre-line", overflow: "hidden" })}>{text}</div>;
+}
+
+function ResearchPoster({ d, img, logo, L }) {
+  const bg = "#ebe9e0", ink = "#1d1d1b";
+  const crosses = (
+    <React.Fragment>
+      <Cross x={14} y={14} ink={ink} /><Cross x={W - 27} y={14} ink={ink} />
+      <Cross x={14} y={H - 27} ink={ink} /><Cross x={W - 27} y={H - 27} ink={ink} />
+      <Cross x={14} y={H / 2 - 7} ink={ink} /><Cross x={W - 27} y={H / 2 - 7} ink={ink} />
+    </React.Fragment>
+  );
+  const footer = (
+    <div style={abs(48, H - 40, W - 96, 14, { fontFamily: FONT.mono, fontSize: 8, letterSpacing: ".18em", textTransform: "uppercase", color: ink, display: "flex", justifyContent: "space-between" })}>
+      <span>NSRL — research archive · est. 1980</span><span>{d.date}</span>
+    </div>
+  );
+
+  if (L === 0) /* Report — giant photocopied mark + dark slide panel */ return (
+    <div style={{ position: "relative", width: "100%", height: "100%", background: bg, color: ink }}>
+      {crosses}
+      <AddrBlock x={48} y={34} text={d.metaA} ink={ink} />
+      <AddrBlock x={300} y={34} text={d.metaB} ink={ink} />
+      <div style={abs(48, 138, 330, 18, { fontFamily: FONT.mono, fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: ".3em", overflow: "hidden", whiteSpace: "nowrap" })}>{d.title} — report</div>
+      <Logo svg={logo} color={ink} size={370} style={{ position: "absolute", left: 6, top: 200, filter: "grayscale(1) contrast(3)", opacity: 0.94 }} />
+      <div style={abs(48, 600, 270, 150)}>
+        <DataTable rows={NSRL_STATS} ink={ink} mono={FONT.mono} />
+      </div>
+      <div style={abs(414, 160, 150, 470, { background: "#1c1c1a", color: "#ece9e0", padding: "14px 12px", fontFamily: FONT.mono, overflow: "hidden" })}>
+        <div style={{ fontSize: 13, borderBottom: "1px solid #ece9e0", paddingBottom: 8, marginBottom: 10, border: "1px solid #ece9e0", padding: 8, textAlign: "center" }}>{d.title}</div>
+        <div style={{ fontSize: 8.5, lineHeight: 1.75, whiteSpace: "pre-line" }}>{"· GLM ANOVA\n· " + d.subtitle}</div>
+        <div style={{ marginTop: 14, borderTop: "1px solid #ece9e0", paddingTop: 8, fontSize: 9, fontWeight: 600 }}>Proportion Reporting</div>
+        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 9, marginTop: 10 }}>
+          <span>Control<br />48<br />44.04%</span><span style={{ textAlign: "right" }}>Proto<br />55<br />51.2%</span>
+        </div>
+      </div>
+      {footer}
+    </div>
+  );
+
+  if (L === 1) /* Data — mark as specimen above dense tables */ return (
+    <div style={{ position: "relative", width: "100%", height: "100%", background: bg, color: ink }}>
+      {crosses}
+      <div style={abs(48, 34, W - 96, 16, { fontFamily: FONT.mono, fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".2em", display: "flex", justifyContent: "space-between", borderBottom: "1.5px solid " + ink, paddingBottom: 20 })}>
+        <span>{d.title} — multifactorial</span><span>{d.date}</span>
+      </div>
+      <Img src={img} style={abs(444, 70, 120, 84)} filter="grayscale(1) contrast(2.2) brightness(1.05)" />
+      <Logo svg={logo} color={ink} size={350} style={{ position: "absolute", left: 125, top: 130, filter: "grayscale(1) contrast(3)" }} />
+      <div style={abs(48, 520, 240, 200)}>
+        <DataTable rows={d.metaA.split("\n").map((v, i) => [["ref", "cat", "format", "loc"][i] || "a" + i, v])} ink={ink} mono={FONT.mono} />
+        <div style={{ fontFamily: FONT.mono, fontSize: 8.5, lineHeight: 1.7, marginTop: 10, whiteSpace: "pre-line" }}>{d.subtitle}</div>
+      </div>
+      <div style={abs(324, 520, 240, 200)}>
+        <DataTable rows={NSRL_STATS.slice(0, 4)} ink={ink} mono={FONT.mono} />
+        <div style={{ marginTop: 10 }}>
+          <DataTable rows={d.metaB.split("\n").slice(0, 2).map((v, i) => [["src", "site"][i], v])} ink={ink} mono={FONT.mono} />
+        </div>
+      </div>
+      {footer}
+    </div>
+  );
+
+  /* L2 — Contact: harsh photocopy photo + data column */ return (
+    <div style={{ position: "relative", width: "100%", height: "100%", background: bg, color: ink }}>
+      <Img src={img} style={abs(0, 0, 276, H)} filter="grayscale(1) contrast(2.4) brightness(1.08)" />
+      <Cross x={W - 27} y={14} ink={ink} /><Cross x={W - 27} y={H - 27} ink={ink} /><Cross x={W - 27} y={H / 2 - 7} ink={ink} />
+      <AddrBlock x={316} y={34} text={d.metaA} ink={ink} />
+      <div style={abs(316, 150, 248, 30, { fontFamily: FONT.mono, fontSize: 14, fontWeight: 600, textTransform: "uppercase", letterSpacing: ".24em", borderTop: "1.5px solid " + ink, borderBottom: "1.5px solid " + ink, padding: "7px 0", overflow: "hidden", whiteSpace: "nowrap" })}>{d.title}</div>
+      <div style={abs(316, 210, 248, 70, { fontFamily: FONT.mono, fontSize: 9, lineHeight: 1.7, whiteSpace: "pre-line", overflow: "hidden" })}>{d.subtitle}</div>
+      <div style={abs(316, 300, 248, 160)}>
+        <DataTable rows={NSRL_STATS} ink={ink} mono={FONT.mono} />
+      </div>
+      <Logo svg={logo} color={ink} size={190} style={{ position: "absolute", left: 345, top: 500, filter: "grayscale(1) contrast(3)" }} />
+      <div style={abs(316, H - 60, 248, 30, { fontFamily: FONT.mono, fontSize: 8, letterSpacing: ".16em", textTransform: "uppercase", whiteSpace: "pre-line" })}>{d.metaB.split("\n").slice(0, 2).join("\n")}</div>
+      <div style={abs(316, H - 24, 248, 14, { fontFamily: FONT.mono, fontSize: 8, letterSpacing: ".18em" })}>{d.date}</div>
+    </div>
+  );
+}
+
+/* ================================================================
+   STYLE 6 — BLURRED SWISS / JPN 1618
+   ================================================================ */
+function BlurPoster({ d, img, logo, L }) {
+  const ink = "#0d0d0d";
+  const ghost = useBlurredImage(img, 26);
+
+  if (L === 0) /* Hinomaru — red blur sun, type pinned to edges */ return (
+    <div style={{ position: "relative", width: "100%", height: "100%", background: "#ffffff", color: ink }}>
+      <img src={blobURL("#e0201b")} alt="" style={abs(100, 175, 430, 430)} />
+      <FitText base={96} style={abs(170, 26, 404, 210, { fontFamily: FONT.sans, fontWeight: 700, lineHeight: 0.88, letterSpacing: "-0.03em", textAlign: "right", whiteSpace: "pre-line", overflow: "hidden", display: "flex", flexDirection: "column", zIndex: 2 })}>
+        {d.title}
+      </FitText>
+      {/* stacked one char per line — html2canvas can't render vertical writing modes */}
+      <FitText base={66} style={abs(26, 190, 96, 450, { fontFamily: FONT.sans, fontWeight: 600, lineHeight: 0.98, letterSpacing: "-0.02em", whiteSpace: "pre", overflow: "hidden", display: "flex", flexDirection: "column", zIndex: 2 })}>
+        {d.date.replace(/[\s]/g, "").split("").join("\n")}
+      </FitText>
+      <FitText base={64} style={abs(200, 565, 374, 175, { fontFamily: FONT.sans, fontWeight: 700, lineHeight: 0.9, letterSpacing: "-0.025em", textAlign: "right", textTransform: "uppercase", whiteSpace: "pre-line", overflow: "hidden", display: "flex", flexDirection: "column", justifyContent: "flex-start", zIndex: 2 })}>
+        {d.subtitle.split(" ").slice(0, 2).join("\n")}
+      </FitText>
+      <div style={abs(26, H - 44, 240, 26, { fontFamily: FONT.sans, fontSize: 8.5, lineHeight: 1.5, whiteSpace: "pre-line", overflow: "hidden" })}>{d.metaA.split("\n").slice(0, 2).join("\n")}</div>
+      <Logo svg={logo} color={ink} size={26} style={{ position: "absolute", right: 26, bottom: 20 }} />
+    </div>
+  );
+
+  if (L === 1) /* Cobalt — royal blue blur escaping the corner */ return (
+    <div style={{ position: "relative", width: "100%", height: "100%", background: "#ffffff", color: ink, overflow: "hidden" }}>
+      <img src={blobURL("#1430e6")} alt="" style={abs(-140, -120, 540, 540)} />
+      <div style={abs(36, 36, W - 72, 20, { fontFamily: FONT.sans, fontWeight: 700, fontSize: 13, textAlign: "right", zIndex: 2 })}>{d.date}</div>
+      <Logo svg={logo} color="#1430e6" size={64} style={{ position: "absolute", right: 36, top: 80, zIndex: 2 }} />
+      <div style={abs(250, 380, 314, 70, { fontFamily: FONT.sans, fontWeight: 500, fontSize: 12.5, lineHeight: 1.5, textAlign: "right", whiteSpace: "pre-line", overflow: "hidden", zIndex: 2 })}>{d.subtitle}</div>
+      <FitText base={118} style={abs(28, 470, W - 56, 250, { fontFamily: FONT.sans, fontWeight: 900, lineHeight: 0.86, letterSpacing: "-0.045em", whiteSpace: "pre-line", overflow: "hidden", display: "flex", flexDirection: "column", zIndex: 2 })}>
+        {d.title}
+      </FitText>
+      <div style={abs(28, H - 52, 220, 32, { fontFamily: FONT.sans, fontSize: 8.5, lineHeight: 1.5, whiteSpace: "pre-line", overflow: "hidden" })}>{d.metaA.split("\n").slice(0, 2).join("\n")}</div>
+      <div style={abs(W - 248, H - 52, 220, 32, { fontFamily: FONT.sans, fontSize: 8.5, lineHeight: 1.5, textAlign: "right", whiteSpace: "pre-line", overflow: "hidden" })}>{d.metaB.split("\n").slice(0, 2).join("\n")}</div>
+    </div>
+  );
+
+  /* L2 — Ghost: massively blurred photo behind razor-sharp type */ return (
+    <div style={{ position: "relative", width: "100%", height: "100%", background: "#ffffff", color: ink }}>
+      {ghost
+        ? <img src={ghost} alt="" style={abs(64, 130, 472, 560)} />
+        : <img src={blobURL("#e0201b")} alt="" style={abs(90, 180, 420, 420)} />}
+      <FitText base={116} style={abs(28, 56, W - 56, 290, { fontFamily: FONT.sans, fontWeight: 900, lineHeight: 0.86, letterSpacing: "-0.045em", whiteSpace: "pre-line", overflow: "hidden", display: "flex", flexDirection: "column", zIndex: 2 })}>
+        {d.title}
+      </FitText>
+      <div style={abs(28, 36, W - 56, 16, { fontFamily: FONT.sans, fontWeight: 700, fontSize: 12, textAlign: "right" })}>{d.date}</div>
+      <div style={abs(28, 700, 380, 60, { fontFamily: FONT.sans, fontWeight: 600, fontSize: 13.5, lineHeight: 1.45, whiteSpace: "pre-line", overflow: "hidden", zIndex: 2 })}>{d.subtitle}</div>
+      <div style={abs(W - 248, H - 50, 220, 30, { fontFamily: FONT.sans, fontSize: 8.5, lineHeight: 1.5, textAlign: "right", whiteSpace: "pre-line", overflow: "hidden" })}>{d.metaB.split("\n").slice(0, 2).join("\n")}</div>
+      <Logo svg={logo} color={ink} size={30} style={{ position: "absolute", right: 28, top: 60, zIndex: 2 }} />
+    </div>
+  );
+}
+
+/* ================================================================
+   STYLE 7 — DOT MATRIX / PRESTO (90s hardware dark mode)
+   ================================================================ */
+function DotPoster({ d, img, logo, L }) {
+  const bg = "#111111", silver = "#cfcfcf", line = "#333333";
+  const dotted = useDottedLogo(logo, "#e6e6e6", 360, 26);
+
+  const sideData = (x, y) => (
+    <div style={abs(x, y, 130, 90, { fontFamily: FONT.px, fontSize: 12, lineHeight: 1.35, color: "#9a9a9a", whiteSpace: "pre-line", overflow: "hidden", textTransform: "uppercase" })}>
+      {d.metaA}
+    </div>
+  );
+
+  if (L === 0) /* Bands — striped hardware label, one silver band */ {
+    const bands = [];
+    const bx = 92, bw = 416, by = 112, bh = 86;
+    for (let i = 0; i < 6; i++) {
+      const isSilver = i === 1, isGray = i === 5;
+      bands.push(
+        <div key={i} style={abs(bx, by + i * bh, bw, bh, {
+          background: isSilver ? "#c6c6c6" : isGray ? "#6e6e6e" : "transparent",
+          borderTop: "1px solid " + line, borderBottom: i === 5 ? "1px solid " + line : "none",
+          overflow: "hidden", display: "flex", alignItems: "center",
+        })}>
+          {isSilver && <div style={{ fontFamily: FONT.dot, fontSize: 46, color: "#161616", letterSpacing: ".06em", whiteSpace: "nowrap", marginLeft: -38 }}>{d.title.replace(/\n/g, " ").toUpperCase()}</div>}
+          {isGray && <div style={{ fontFamily: FONT.dot, fontSize: 30, color: "#1d1d1d", letterSpacing: ".1em", whiteSpace: "nowrap", marginLeft: 16 }}>{d.title.replace(/\n/g, " ").toUpperCase()} — {d.date}</div>}
+          {i === 3 && dotted && <img src={dotted} data-raster="1" alt="" width={64} height={64} style={{ width: 64, height: 64, marginLeft: 18, imageRendering: "pixelated" }} />}
+        </div>
+      );
+    }
+    return (
+      <div style={{ position: "relative", width: "100%", height: "100%", background: bg, color: silver }}>
+        <div style={abs(0, 26, W, 40, { display: "flex", justifyContent: "center", alignItems: "center", gap: 12 })}>
+          <span style={{ fontFamily: FONT.dot, fontSize: 27, letterSpacing: ".3em", color: "#e2e2e2", whiteSpace: "nowrap" }}>{d.title.replace(/\n/g, " ").toUpperCase()}</span>
+        </div>
+        {sideData(W - 150, 22)}
+        <div style={abs(92, 70, 1, 660, { background: line })} />
+        <div style={abs(508, 70, 1, 660, { background: line })} />
+        {bands}
+        <div style={abs(92, 660, 416, 50, { fontFamily: FONT.px, fontSize: 13, lineHeight: 1.4, color: "#8d8d8d", whiteSpace: "pre-line", overflow: "hidden", paddingTop: 8 })}>{d.subtitle}</div>
+        <div style={abs(92, H - 50, 416, 18, { fontFamily: FONT.px, fontSize: 13, color: "#9a9a9a", display: "flex", justifyContent: "space-between" })}>
+          <span>{d.metaB.split("\n")[0]}</span><span>{d.date}</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (L === 1) /* LED — perforated mark on a scanline field */ return (
+    <div style={{ position: "relative", width: "100%", height: "100%", background: bg, color: silver }}>
+      {[...Array(13)].map((_, i) => <div key={i} style={abs(36, 120 + i * 46, W - 72, 1, { background: "#262626" })} />)}
+      <div style={abs(36, 26, W - 72, 62, { fontFamily: FONT.dot, fontSize: 42, lineHeight: 1.3, letterSpacing: ".18em", color: "#e2e2e2", textAlign: "center", whiteSpace: "nowrap", overflow: "hidden" })}>{d.title.replace(/\n/g, " ").toUpperCase()}</div>
+      {dotted && <img src={dotted} data-raster="1" alt="" style={abs(120, 200, 360, 360, { imageRendering: "pixelated" })} />}
+      <div style={abs(36, 590, W - 72, 30, { fontFamily: FONT.dot, fontSize: 19, letterSpacing: ".12em", color: "#a8a8a8", textAlign: "center", whiteSpace: "nowrap", overflow: "hidden" })}>{d.subtitle.toUpperCase()}</div>
+      <div style={abs(36, H - 60, 200, 40, { fontFamily: FONT.px, fontSize: 13, lineHeight: 1.4, color: "#8d8d8d", whiteSpace: "pre-line", overflow: "hidden" })}>{d.metaA.split("\n").slice(0, 2).join("\n")}</div>
+      <div style={abs(W - 236, H - 60, 200, 40, { fontFamily: FONT.px, fontSize: 13, lineHeight: 1.4, color: "#8d8d8d", textAlign: "right", whiteSpace: "pre-line", overflow: "hidden" })}>{d.date + "\n" + d.metaB.split("\n")[0]}</div>
+    </div>
+  );
+
+  /* L2 — Terminal: console listing + punched mark */
+  const rows = (d.metaA + "\n" + d.metaB).split("\n").filter(Boolean).slice(0, 7);
+  return (
+    <div style={{ position: "relative", width: "100%", height: "100%", background: bg, color: silver }}>
+      <div style={abs(36, 26, W - 72, 70, { fontFamily: FONT.px, fontSize: 62, color: "#d6d6d6", whiteSpace: "nowrap", overflow: "hidden", borderBottom: "1px solid " + line })}>{d.title.replace(/\n/g, " ").toUpperCase() + "_"}</div>
+      <div style={abs(36, 120, W - 72, 0)}>
+        {rows.map((r, i) => (
+          <div key={i} style={{ fontFamily: FONT.px, fontSize: 17, color: i % 2 ? "#8f8f8f" : "#c4c4c4", borderBottom: "1px solid #232323", padding: "9px 2px", whiteSpace: "nowrap", overflow: "hidden" }}>
+            {"> " + r.toUpperCase()}
+          </div>
+        ))}
+      </div>
+      <div style={abs(36, 420, 300, 80, { fontFamily: FONT.px, fontSize: 16, lineHeight: 1.5, color: "#9a9a9a", whiteSpace: "pre-line", overflow: "hidden" })}>{"// " + d.subtitle}</div>
+      {dotted && <img src={dotted} data-raster="1" alt="" style={abs(W - 296, 460, 260, 260, { imageRendering: "pixelated" })} />}
+      <div style={abs(36, H - 56, W - 72, 30, { fontFamily: FONT.px, fontSize: 14, color: "#8d8d8d", display: "flex", justifyContent: "space-between", borderTop: "1px solid " + line, paddingTop: 8 })}>
+        <span>SYS.READY — {d.date}</span><span>PRESS START</span>
+      </div>
+    </div>
+  );
+}
+
+/* ================================================================
+   STYLE REGISTRY
+   ================================================================ */
+const STYLES = [
+  { name: "Technical Archive / Brutalism", short: "Lab", comp: LabPoster, layouts: ["Spec Sheet", "Index", "Negative"] },
+  { name: "Macro Type / Editorial", short: "Editorial", comp: EditorialPoster, layouts: ["Specimen", "Mask", "Quiet"] },
+  { name: "Strict Swiss / International", short: "Swiss", comp: SwissPoster, layouts: ["Anchor", "Rouge", "Split"] },
+  { name: "Geometric Pop-Art / Modular", short: "Pop-Art", comp: PopPoster, layouts: ["Tempo", "Modular", "Waves"] },
+  { name: "Research Archive / NSRL", short: "NSRL", comp: ResearchPoster, layouts: ["Report", "Data", "Contact"] },
+  { name: "Blurred Swiss / JPN 1618", short: "Blur", comp: BlurPoster, layouts: ["Hinomaru", "Cobalt", "Ghost"] },
+  { name: "Dot Matrix / Presto", short: "Dot", comp: DotPoster, layouts: ["Bands", "LED", "Terminal"] },
+];
+
+/* ================================================================
+   APP
+   ================================================================ */
+function Field({ label, value, onChange, rows }) {
+  return (
+    <div className="mb-2.5">
+      <div className="lbl mb-1">{label}</div>
+      {rows
+        ? <textarea className="field" rows={rows} value={value} onChange={(e) => onChange(e.target.value)} />
+        : <input className="field" value={value} onChange={(e) => onChange(e.target.value)} />}
+    </div>
+  );
+}
+
+function App() {
+  const [styleIdx, setStyleIdx] = useState(3);
+  const [layoutIdxs, setLayoutIdxs] = useState(() => STYLES.map(() => 0));
+  const [data, setData] = useState(DEFAULT_DATA);
+  const [img, setImg] = useState(STOCK_IMG);
+  const [logo, setLogo] = useState(DEFAULT_LOGO);
+  const [grain, setGrain] = useState(22);
+  const [over, setOver] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [scale, setScale] = useState(0.5);
+
+  const style = STYLES[styleIdx];
+  const layoutIdx = layoutIdxs[styleIdx];
+  const nLayouts = style.layouts.length;
+
+  const posterRef = useRef(null);
+  const stageRef = useRef(null);
+  const imgFileRef = useRef(null);
+  const svgFileRef = useRef(null);
+
+  const set = (k) => (v) => setData((d) => ({ ...d, [k]: v }));
+  const step = useCallback((dir) => {
+    setLayoutIdxs((arr) => arr.map((v, i) => i === styleIdx ? (v + dir + nLayouts) % nLayouts : v));
+  }, [styleIdx, nLayouts]);
+
+  /* refit text once webfonts arrive */
+  const [, refit] = useState(0);
+  useEffect(() => {
+    if (!document.fonts) return;
+    const bump = () => refit((x) => x + 1);
+    document.fonts.ready.then(bump);
+    document.fonts.addEventListener("loadingdone", bump);
+    return () => document.fonts.removeEventListener("loadingdone", bump);
+  }, []);
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const fit = () => {
+      const r = el.getBoundingClientRect();
+      setScale(Math.min((r.width - 70) / W, (r.height - 90) / H, 1.4));
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      const tag = (document.activeElement || {}).tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.key === "ArrowRight") step(1);
+      if (e.key === "ArrowLeft") step(-1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [step]);
+
+  const readSVG = (file) => {
+    if (!file) return;
+    const ok = file.type === "image/svg+xml" || /\.svg$/i.test(file.name);
+    if (!ok) { alert("Only .svg files are accepted for the brand logo."); return; }
+    const rd = new FileReader();
+    rd.onload = () => { if (/<svg[\s>]/i.test(rd.result)) setLogo(rd.result); else alert("That file does not look like a valid SVG."); };
+    rd.readAsText(file);
+  };
+  const readImg = (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    const rd = new FileReader();
+    rd.onload = () => setImg(rd.result);
+    rd.readAsDataURL(f);
+    e.target.value = "";
+  };
+
+  /* ---------- EXPORT (html2canvas + manual passes for clip-text & grain) ---------- */
+  const exportPNG = async () => {
+    if (!posterRef.current) return;
+    setExporting(true);
+    try {
+      const poster = posterRef.current;
+      const es = 1600 / poster.getBoundingClientRect().width;
+      const snap = await html2canvas(poster, {
+        scale: es, useCORS: true, backgroundColor: null,
+        ignoreElements: (el) => el.dataset && (el.dataset.noise === "1" || el.dataset.raster === "1"),
+        onclone: (doc) => doc.querySelectorAll('[data-cutout="1"]').forEach((n) => { n.style.visibility = "hidden"; }),
+      });
+      // html2canvas leaves residual transform/clip state on its context — composite
+      // everything onto a fresh canvas so the manual passes draw with clean state
+      const canvas = document.createElement("canvas");
+      canvas.width = snap.width; canvas.height = snap.height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(snap, 0, 0);
+      const k = canvas.width / poster.offsetWidth;
+
+      /* background-clip:text blocks → hand-drawn (html2canvas can't render them) */
+      const cuts = poster.querySelectorAll('[data-cutout="1"]');
+      if (cuts.length) {
+        const im = await new Promise((res, rej) => {
+          const i = new Image(); i.crossOrigin = "anonymous";
+          i.onload = () => res(i); i.onerror = () => rej(new Error("image load failed")); i.src = img;
+        });
+        cuts.forEach((el) => {
+          const cs = getComputedStyle(el);
+          const bw = el.offsetWidth * k, bh = el.offsetHeight * k;
+          const off = document.createElement("canvas");
+          off.width = Math.max(1, Math.ceil(bw)); off.height = Math.max(1, Math.ceil(bh));
+          const oc = off.getContext("2d");
+          const fsz = parseFloat(cs.fontSize) * k, lh = parseFloat(cs.lineHeight) * k;
+          oc.font = cs.fontWeight + " " + fsz + "px " + cs.fontFamily;
+          if ("letterSpacing" in oc) oc.letterSpacing = (parseFloat(cs.letterSpacing) || 0) * k + "px";
+          oc.textBaseline = "middle"; oc.fillStyle = "#fff";
+          const ta = cs.textAlign === "center" ? "center" : cs.textAlign === "right" ? "right" : "left";
+          oc.textAlign = ta;
+          const x = ta === "center" ? bw / 2 : ta === "right" ? bw : 0;
+          const lines = el.textContent.split("\n");
+          const total = lines.length * lh;
+          const y0 = cs.justifyContent === "flex-end" ? bh - total : cs.justifyContent === "center" ? (bh - total) / 2 : 0;
+          lines.forEach((ln, i2) => oc.fillText(ln, x, y0 + (i2 + 0.5) * lh));
+          oc.globalCompositeOperation = "source-in";
+          oc.filter = "grayscale(1) contrast(1.15)";
+          const s = Math.max(bw / im.naturalWidth, bh / im.naturalHeight);
+          oc.drawImage(im, (bw - im.naturalWidth * s) / 2, (bh - im.naturalHeight * s) / 2, im.naturalWidth * s, im.naturalHeight * s);
+          ctx.drawImage(off, el.offsetLeft * k, el.offsetTop * k);
+        });
+      }
+
+      /* filtered photos → redrawn manually (html2canvas ignores CSS filters) */
+      const boxes = [...poster.querySelectorAll("[data-imgbox]")].filter((b) => b.dataset.imgbox);
+      for (const box of boxes) {
+        const node = box.querySelector("img");
+        if (!node) continue;
+        const im = await new Promise((res, rej) => {
+          const i = new Image(); i.crossOrigin = "anonymous";
+          i.onload = () => res(i); i.onerror = () => rej(new Error("image load failed")); i.src = node.src;
+        });
+        const bw = box.offsetWidth * k, bh = box.offsetHeight * k;
+        const off = document.createElement("canvas");
+        off.width = Math.max(1, Math.ceil(bw)); off.height = Math.max(1, Math.ceil(bh));
+        const oc = off.getContext("2d");
+        oc.filter = box.dataset.imgbox;
+        const s = Math.max(bw / im.naturalWidth, bh / im.naturalHeight);
+        oc.drawImage(im, (bw - im.naturalWidth * s) / 2, (bh - im.naturalHeight * s) / 2, im.naturalWidth * s, im.naturalHeight * s);
+        ctx.drawImage(off, box.offsetLeft * k, box.offsetTop * k);
+      }
+
+      /* pre-rasterized brand marks (dotted logos) → composited by bounding rect */
+      const rasters = poster.querySelectorAll('img[data-raster="1"]');
+      if (rasters.length) {
+        const pr = poster.getBoundingClientRect();
+        for (const node of rasters) {
+          const r = node.getBoundingClientRect();
+          const im = await new Promise((res, rej) => {
+            const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("raster load failed")); i.src = node.src;
+          });
+          ctx.drawImage(
+            im,
+            ((r.left - pr.left) / pr.width) * canvas.width,
+            ((r.top - pr.top) / pr.height) * canvas.height,
+            (r.width / pr.width) * canvas.width,
+            (r.height / pr.height) * canvas.height
+          );
+        }
+      }
+
+      /* grain pass */
+      if (grain > 0) {
+        const noiseImg = await new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.src = NOISE_URL; });
+        ctx.save();
+        ctx.globalAlpha = (grain / 100) * 0.45;
+        ctx.globalCompositeOperation = "overlay";
+        const t = 128 * (k / 1.2);
+        for (let y = 0; y < canvas.height; y += t) for (let x = 0; x < canvas.width; x += t) ctx.drawImage(noiseImg, x, y, t, t);
+        ctx.restore();
+      }
+
+      const a = document.createElement("a");
+      a.download = "poster-" + style.short.toLowerCase() + "-" + style.layouts[layoutIdx].toLowerCase().replace(/\s/g, "-") + ".png";
+      a.href = canvas.toDataURL("image/png");
+      a.click();
+    } catch (err) {
+      alert("Export failed: " + err.message);
+    }
+    setExporting(false);
+  };
+
+  const PosterComp = style.comp;
+
+  return (
+    <div className="h-full flex">
+      {/* ================= SIDEBAR ================= */}
+      <aside className="w-[290px] shrink-0 bg-[#1b1b1d] border-r border-[#303034] flex flex-col min-h-0">
+        <header className="px-4 pt-4 pb-3 border-b border-[#2c2c30]">
+          <h1 className="text-[13px] font-bold text-neutral-100 tracking-tight">Poster Studio</h1>
+          <p className="text-[10px] mt-0.5 tracking-[.13em] uppercase text-neutral-500">Multistyle · Brand Engine</p>
+        </header>
+
+        <div className="flex-1 overflow-y-auto scroll-thin px-4 py-3.5">
+          {/* BRAND */}
+          <div className="lbl mb-1.5">Brand — SVG logo</div>
+          <div
+            className={"dropzone p-3 flex items-center gap-3 cursor-pointer mb-2 " + (over ? "over" : "")}
+            onClick={() => svgFileRef.current.click()}
+            onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+            onDragLeave={() => setOver(false)}
+            onDrop={(e) => { e.preventDefault(); setOver(false); readSVG(e.dataTransfer.files && e.dataTransfer.files[0]); }}
+          >
+            <div className="w-11 h-11 bg-white rounded-md flex items-center justify-center shrink-0 p-1.5">
+              <Logo svg={logo} color="#111" size={32} />
+            </div>
+            <div className="text-[10.5px] leading-snug text-neutral-400">
+              Drop your <span className="text-neutral-200 font-semibold">.svg</span> here<br />or click to browse
+            </div>
+            <input ref={svgFileRef} type="file" accept=".svg,image/svg+xml" onChange={(e) => { readSVG(e.target.files && e.target.files[0]); e.target.value = ""; }} />
+          </div>
+          <button className="btn w-full mb-4 !py-1.5" onClick={() => setLogo(DEFAULT_LOGO)}>Reset sample logo</button>
+
+          {/* STYLE */}
+          <div className="lbl mb-1.5 pt-3 border-t border-[#2c2c30]">Master style</div>
+          <select className="field mb-2" value={styleIdx} onChange={(e) => setStyleIdx(+e.target.value)}>
+            {STYLES.map((s, i) => <option key={s.short} value={i}>{s.name}</option>)}
+          </select>
+          <div className="flex items-center gap-2 mb-4">
+            <button className="btn flex-1" onClick={() => step(-1)}>‹ Prev layout</button>
+            <button className="btn flex-1" onClick={() => step(1)}>Next layout ›</button>
+          </div>
+
+          {/* CONTENT */}
+          <div className="lbl mb-1.5 pt-3 border-t border-[#2c2c30]">Content</div>
+          <Field label="Title" value={data.title} onChange={set("title")} />
+          <Field label="Subtitle" value={data.subtitle} onChange={set("subtitle")} />
+          <Field label="Date" value={data.date} onChange={set("date")} />
+          <Field label="Meta data A" value={data.metaA} onChange={set("metaA")} rows={3} />
+          <Field label="Meta data B" value={data.metaB} onChange={set("metaB")} rows={3} />
+          <div className="flex gap-2 mb-4 mt-1">
+            <button className="btn flex-1" onClick={() => imgFileRef.current.click()}>Upload image</button>
+            <button className="btn" onClick={() => setImg(STOCK_IMG)}>Reset</button>
+            <input ref={imgFileRef} type="file" accept="image/*" onChange={readImg} />
+          </div>
+
+          {/* TEXTURE */}
+          <div className="lbl mb-1.5 pt-3 border-t border-[#2c2c30]">Texture — grain <span className="text-neutral-300 normal-case tracking-normal">({grain})</span></div>
+          <input type="range" min="0" max="100" value={grain} onChange={(e) => setGrain(+e.target.value)} className="mb-5" />
+
+          {/* EXPORT */}
+          <button className="btn btn-primary w-full !py-2.5 text-[12px]" onClick={exportPNG} disabled={exporting}>
+            {exporting ? "Rendering…" : "Export PNG · 1600px"}
+          </button>
+          <p className="text-[9.5px] text-neutral-600 mt-2 leading-relaxed">High-resolution render including grain and masked type. Arrow keys cycle layouts.</p>
+        </div>
+      </aside>
+
+      {/* ================= STAGE ================= */}
+      <main ref={stageRef} className="flex-1 min-w-0 relative flex items-center justify-center overflow-hidden bg-[#242427]">
+        <div className="absolute top-3.5 left-1/2 -translate-x-1/2 text-[10.5px] tracking-[.1em] uppercase text-neutral-500 select-none">
+          {style.short} · Layout {layoutIdx + 1}/{nLayouts} — <span className="text-neutral-300">{style.layouts[layoutIdx]}</span>
+        </div>
+        <div style={{ width: W * scale, height: H * scale, boxShadow: "0 18px 60px rgba(0,0,0,.5)" }}>
+          <div style={{ transform: "scale(" + scale + ")", transformOrigin: "top left" }}>
+            <div ref={posterRef} style={{ width: W, height: H, position: "relative", overflow: "hidden", background: "#fff" }}>
+              <PosterComp d={data} img={img} logo={logo} L={layoutIdx} />
+              {grain > 0 && (
+                <div data-noise="1" style={{
+                  position: "absolute", inset: 0, zIndex: 60, pointerEvents: "none",
+                  backgroundImage: "url(" + NOISE_URL + ")", backgroundSize: "107px 107px",
+                  opacity: (grain / 100) * 0.45, mixBlendMode: "overlay",
+                }} />
+              )}
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
